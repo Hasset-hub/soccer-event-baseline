@@ -85,11 +85,11 @@ All in [AcaiLab/Soccer, branch `cleanup/dino-contrastive`](https://github.com/Ac
 
 | Commit | Change |
 |---|---|
-| [50f01cd](https://github.com/AcaiLab/Soccer/commit/50f01cd) | Manifest builder for whole league seasons; manifest for 2017-20 (255 matches) |
-| [092ada6](https://github.com/AcaiLab/Soccer/commit/092ada6) | Leave out halves that fail the frame-timing check |
-| [766c1de](https://github.com/AcaiLab/Soccer/commit/766c1de) | Choose models by validation macro-F1 |
-| [ae68b9c](https://github.com/AcaiLab/Soccer/commit/ae68b9c) | Per-class F1 next to class counts, in every report |
-| [6eceac8](https://github.com/AcaiLab/Soccer/commit/6eceac8) | Reserve 2022-23 (115 matches) as the season hold-out |
+| [d928c20](https://github.com/AcaiLab/Soccer/commit/d928c20) | Manifest builder for whole league seasons; manifest for 2017-20 (255 matches) |
+| [462df48](https://github.com/AcaiLab/Soccer/commit/462df48) | Leave out halves that fail the frame-timing check |
+| [2c5765e](https://github.com/AcaiLab/Soccer/commit/2c5765e) | Choose models by validation macro-F1 |
+| [4cc07ae](https://github.com/AcaiLab/Soccer/commit/4cc07ae) | Per-class F1 next to class counts, in every report |
+| [43c357f](https://github.com/AcaiLab/Soccer/commit/43c357f) | Reserve 2022-23 (115 matches) as the season hold-out |
 
 No video, frames or annotations are in either repository. The dataset is under its access agreement.
 
