@@ -1,107 +1,154 @@
-# Soccer Event Baseline
+# Soccer event understanding with frozen vision models
 
-Recognizing events in soccer broadcast video with general-purpose visual encoders (CLIP, DINOv2).
+Can a general-purpose vision model (DINOv2, CLIP), never trained on soccer, tell what kind of event happens in the 60 seconds around a commentary timestamp, in a match it has never seen? This repository turns broadcast video into per-event embeddings and studies them with clustering, a contrastive projection head, and classifiers.
 
-**Weekly check-ins:** [checkins/](checkins/README.md) (latest: [Week 10, Nov 30](checkins/2026-11-30_week10/README.md)). The current pipeline is developed in [AcaiLab/Soccer](https://github.com/AcaiLab/Soccer/tree/cleanup/dino-contrastive).
+**Weekly check-ins:** [checkins/](checkins/README.md) (latest: [Week 10, Nov 30](checkins/2026-11-30_week10/README.md)). The code here is a copy of [AcaiLab/Soccer](https://github.com/AcaiLab/Soccer/tree/cleanup/dino-contrastive), branch `cleanup/dino-contrastive`, at commit 38e48f5.
 
-This repository starts from the state described in our last progress report:
-- 10 English Premier League 2021-22 matches;
-- frames extracted at 1 fps in a ±30 s window around each labeled event (627 events, 18,501 frames);
-- per-frame and per-event CLIP / DINOv2 embeddings;
-- unsupervised K-means clustering only.
-
-On top of that state, it adds the **supervised mean-pooled baseline** that the feedback asked us to make solid before trying anything more complex:
-- a fixed game-level train/val/test split, plus leave-games-out cross-validation;
-- one cleaned label list (dropped labels are always reported);
-- per-event mean-pooled features;
-- linear and MLP classifiers, with and without class weighting;
-- macro-F1 as the main metric, plus balanced accuracy, per-class precision/recall/F1 and confusion matrices;
-- several seeds, reported as mean ± sd.
+> **Results in `results/archive_pre_fix/` predate the fixes on this branch.** Several of them are invalid: the contrastive head saw test-game labels, frames were cut from the wrong half, and models were picked on the test set. See [docs/leak_audit.md](docs/leak_audit.md) before quoting any number, and rerun the pipeline.
 
 ## Setup
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements-dev.txt   # baseline + tests only (no torch)
-pip install -r requirements.txt       # add this for frame / feature extraction
+Python 3.10+ (3.11 is what CI uses).
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+# GPU machines: first install the torch build matching your CUDA driver, e.g.
+#   pip install torch==2.4.1 torchvision==0.19.1 --index-url https://download.pytorch.org/whl/cu121
+pip install -r requirements.txt
+pip install -e .                                       # makes the shared `soccer` package importable
 ```
 
-## Try it without any data
+`preprocess/transcribe.py` additionally needs `openai-whisper` and ffmpeg; nothing else uses them.
 
-```powershell
-python scripts/make_synthetic_features.py            # writes features/synthetic/clip_temporal_padded.npz
-python run_baseline.py --features features/synthetic
-pytest -q
+## Data
+
+The data is **SoccerReplay-1988** (1,988 matches, shared under an NDA; its official split is 1,488 train, 250 valid and 250 test).
+
+| What | Where it comes from | Where it goes |
+|---|---|---|
+| Annotation JSONs | Hugging Face `Homie0609/SoccerReplay-1988` (gated) or the lab's Google Drive copy | `data/json/Soccer_Data_Json/{train,valid,test}/<league>/<match>/` |
+| Match videos (`*_1.mkv`, `*_2.mkv`) | Password-protected Dropbox link, downloaded by `scripts/batch_pipeline.py` | `data/videos/<match>/` (deleted after extraction) |
+| Extracted frames | `batch_pipeline.py` | `frames_v2/game_XX_half_N/frames/<label>/` |
+| Features, results | Pipeline stages | `features/`, `results/` |
+
+`data/`, frames and features are gitignored. All paths are set in `configs/pipeline.yaml`; set `SOCCER_DATA_ROOT` to keep data elsewhere, e.g. on a mounted volume.
+
+### Credentials
+
+Nothing secret is stored in the repository. The Dropbox downloader needs the link (`DROPBOX_SHARED_URL`, `DROPBOX_LINK_PASSWORD`) and a way to get access tokens. Dropbox ends an access token after about four hours, so anything long-running should use a **refresh token** instead: it stays valid until you revoke it, and the code fetches fresh access tokens by itself.
+
+| Credential | Where it is read from | Lasts |
+|---|---|---|
+| Refresh token (recommended) | `DROPBOX_APP_KEY` + `DROPBOX_REFRESH_TOKEN`, or the JSON file named by `DROPBOX_OAUTH_FILE` (default `tmp_dbx/oauth.json`) | until revoked |
+| Fixed access token | `DROPBOX_TOKEN`, `--token-file`, `DROPBOX_TOKEN_FILE`, or `tmp_dbx/token.txt` | about 4 hours |
+
+A token given for one run (`DROPBOX_TOKEN`, `--token-file`) wins over a refresh token, which wins over the token files. With AWS SSM (`SOCCER_SSM_PREFIX` set) the same values are read from `<prefix>/dropbox/{shared_url,link_password,app_key,refresh_token,token}`, stored as SecureString. S3 access uses the standard AWS credential chain (instance or task role, `AWS_PROFILE`).
+
+**Setting up the refresh token, once, on your own computer.** The app key is not a secret, and nothing here is pasted into a chat.
+
+1. In the [Dropbox App Console](https://www.dropbox.com/developers/apps), open your app. Settings: copy the **App key** and check that "Allow public clients (Implicit Grant & PKCE)" is *Allow*. Permissions: tick `files.metadata.read`, `files.content.read` and `sharing.read`, then press Submit.
+2. `python scripts/dropbox_auth.py start --app-key <APP_KEY>` prints a link. Open it and press **Allow**; Dropbox shows a code.
+3. `python scripts/dropbox_auth.py finish` asks for that code (hidden) and writes `tmp_dbx/oauth.json`, readable by you only and gitignored. No token is printed.
+4. `python scripts/dropbox_auth.py check` fetches an access token and lists the shared link, which proves the permissions are enough.
+
+Copy `tmp_dbx/oauth.json` to every machine that runs the pipeline and point `DROPBOX_OAUTH_FILE` at it (`docs/remote_gpu_server.md`). Revoke it under Dropbox → Settings → Connected apps when the project ends. If Dropbox ever rejects the credentials, the scripts stop with exit code 2 and finished games are kept: repeat steps 2 and 3, then rerun.
+
+## Which games, and how they are split
+
+`configs/games.csv` is the single source of truth: one row per match with its game number, match folder, league, official SoccerReplay split, and this project's `train` / `val` / `test` split. Every script reads it.
+
+- **Splits are by whole match.** Events of one match share the stadium, light, kits and camera style, so an event-level split lets a model pass by recognising the match. Tests check that no match is in two splits.
+- `val` games choose models, epochs and configurations; `test` games are scored once, at the end.
+- `configs/excluded_matches.csv` lists dataset folders that must never be used (a duplicate, and two folders containing another match's annotations). The manifest refuses them.
+- To add games, append rows to `configs/games.csv` with the next game numbers. Draw test games from SoccerReplay's official test split if results should be comparable with other work.
+
+Alternative manifests, selected with `SOCCER_MANIFEST=<file>` for any script or run:
+
+| Manifest | Games | Split |
+|---|---|---|
+| `configs/games.csv` (default) | 30 EPL 2021-22 | by match: train 01–20, val 21–24, test 25–30 |
+| `configs/games_venue_split.csv` | the same 30 | leave-venue-out: no test or validation stadium appears in training (`scripts/make_venue_split.py`) |
+| `configs/games_epl2122.csv` | all 65 EPL 2021-22 | SoccerReplay's official split: train 50, val 7, test 8 |
+
+## Running the pipeline
+
+```bash
+python run_dino_pipeline.py                              # every stage, in order
+python run_dino_pipeline.py --stages features cluster    # a subset
+python run_dino_pipeline.py --stages frames --local-only # extract from videos already on disk
 ```
 
-The synthetic file has the same layout as the real features: 10 games, padded 60-frame sequences with masks, imbalanced labels including `unknown`, and a per-game visual offset.
+| Stage | Scripts | Hardware |
+|---|---|---|
+| `frames` | `batch_pipeline.py`: download, extract ±30 s at 1 fps per event (only events of the half each video holds), delete video | CPU, disk |
+| `features` | `temporal_clip_features.py` (per-event `(60, 768)` DINOv2 tensors), `extract_frame_features.py` (per-frame) | GPU (CPU works: ~3 min per game on 16 cores of the server, measured at 23 frames/s) |
+| `cluster` | `cluster_analysis.py`, `within_game_clustering.py` | CPU |
+| `contrastive` | `contrastive_training.py` (train games only), `evaluate_contrastive.py` (held-out vs train reported separately) | GPU or CPU |
+| `classify` | `event_classification.py`, `sequence_classifier.py`, `game_flow_features.py` + `multimodal_classification.py`, `temporal_event_classifier.py` | CPU (sequence models prefer GPU) |
 
-## Full pipeline on the real data
+The stage scripts live in `scripts/` and also run on their own; `python scripts/<name>.py --help` lists their options.
 
-1. **Credentials.** Copy `.env.example` to `.env` and fill in the Dropbox access token, the shared-folder link and its password. `.env` is git-ignored, so never commit it.
-2. **Videos.** This downloads the `.mkv` halves into `data/videos/<game>/`. Add `--dry-run` to list the files first.
-   ```powershell
-   python download_data.py
-   ```
-3. **Annotations.** Put the SoccerReplay-1988 JSON annotations in `data/json/Soccer_Data_Json/train/england_epl_2021-2022/<game>/`. The downloader fetches videos only.
-4. **Frames.** This writes `results_by_label_epl_2021_2022/game_NN_half_H/frames/<label>/*.png`.
-   ```powershell
-   python process_10_games.py
-   ```
-   By default every event in the JSON is extracted from both halves' videos, as in the original extraction. Add `--filter-half` to keep only each half's own events. Check which behavior matches the annotation format before trusting the labels.
-5. **Features and clustering (from the last report).** This produces `features/temporal_dinov2-base/clip_temporal_padded.npz` and the clustering outputs. It runs on CPU and is slow.
-   ```powershell
-   python run_dino_pipeline.py --model facebook/dinov2-base
-   ```
-6. **Baseline.**
-   ```powershell
-   python run_baseline.py --features features/temporal_dinov2-base
-   ```
+Every reported number comes with what it should be compared against:
 
-## Baseline outputs (`results/baseline/`)
+- **Clustering** is scored against the event labels (ARI, NMI, purity next to its shuffled-cluster purity) *and* against game identity (`Game_ARI`, `Game_NMI`). `Game_ARI` well above `ARI` means the clusters follow the match more than the event.
+- **Classifiers** report test accuracy and macro-F1 with the majority-class accuracy and a 95% interval from resampling whole test games.
+- **Seeds**: `sequence_classifier.py --seeds 42 43 44` reports mean and sd over seeds. `scripts/robustness.py` repeats the contrastive head and all classifiers over 5 seeds for the match-level and leave-venue-out splits (add `--splits epl2122` for the 65-game set) and writes `results/robustness/summary.md`.
 
-| File | Contents |
-|---|---|
-| `labels_report.json` | kept classes; dropped noise labels and rare classes with their event counts |
-| `runs.csv` | one row per protocol / fold / model / seed |
-| `summary.csv` | mean and sd of macro-F1, balanced accuracy and accuracy per protocol and model |
-| `per_class_<model>.csv` | per-class precision, recall, F1 and support on the fixed test games |
-| `confusion_<model>.png` | row-normalized confusion matrix on the fixed test games |
+### The 65-game subset (SoccerReplay's official split)
 
-Useful options:
-- `--pooling mean|max|meanmax`
-- `--min-count N`: drop classes with fewer than N events (default 5)
-- `--cv-folds K`: 0 runs the fixed split only
-- `--seeds 0 1 2`
-- `--models ...`
+`configs/games_epl2122.csv` lists all 65 EPL 2021-22 matches with the official split (train 50, val 7, test 8). Frames are shared with the 30-game run; only features and results get their own folders, so the 30-game results stay untouched.
 
-The split lives in `configs/splits.json`: train on games 01–06, validate on 07–08, test on 09–10. Hyperparameters are chosen by validation macro-F1, and the model is then refit on train + val.
+```bash
+export SOCCER_MANIFEST=configs/games_epl2122.csv
+export SOCCER_FEATURES_DIR=$SOCCER_DATA_ROOT/runs/epl2122/features
+export SOCCER_RESULTS_DIR=$SOCCER_DATA_ROOT/runs/epl2122/results
+python scripts/batch_pipeline.py                             # only the games without frames yet
+python scripts/temporal_clip_features.py --device auto       # halves already encoded are reused
+python scripts/cluster_analysis.py
+python scripts/within_game_clustering.py --features-dir $SOCCER_FEATURES_DIR/temporal_dinov2-base
+python scripts/game_flow_features.py
+python scripts/robustness.py --splits epl2122 --device cpu   # contrastive head and classifiers, 5 seeds
+python scripts/report.py                                     # writes $SOCCER_RESULTS_DIR/report.md
+```
+
+`--device auto` uses the GPU only when it has 4 GB free, and the CPU otherwise (a shared GPU is often full).
+
+### Where it runs
+
+All heavy work runs on the professor's GPU server; a personal machine only opens an SSH session. By default **the server downloads each game straight from Dropbox**, extracts its frames, deletes the video, then encodes and analyses everything. No AWS account is needed. Optionally, videos can first be staged in S3. Step by step, including SSH key handling: [docs/remote_gpu_server.md](docs/remote_gpu_server.md).
+
+```bash
+python scripts/fetch_annotations.py --splits train valid test     # public Google Drive copy
+python run_dino_pipeline.py --device cuda                         # direct from Dropbox
+# with S3 (needs AWS access):
+python scripts/transfer_dropbox_to_s3.py && python run_dino_pipeline.py --from-s3 --upload --device cuda
+```
+
+- `infra/terraform/` (S3 option only) defines the bucket (private, KMS-encrypted, versioned, HTTPS-only) and the server's IAM identity, plus an optional Lambda for the transfer. No secret is stored in Terraform.
+- `infra/gpu-server-setup.sh` sets up the server without sudo; `infra/ec2-setup.sh` does the same for an EC2 GPU instance.
+- Lightweight data preparation, such as producing the train/test split manifest from data in S3, is planned as an AWS Lambda (Phase 5).
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest
+```
+
+CI (`.github/workflows/ci.yml`) runs lint, tests and a gitleaks secret scan on every push. It installs the torch-free `requirements-ci.txt`, so the three tests that need torch are skipped there. The tests include an extraction test on a synthetic video, which checks that each saved frame comes from the time in its filename, and end-to-end runs of every analysis script on synthetic data.
 
 ## Layout
 
 ```
-baseline/                 splits, label cleanup, pooling, metrics, synthetic data
-configs/splits.json       fixed game-level split
-run_baseline.py           supervised baseline
-tests/                    pytest suite (runs on synthetic data)
-download_data.py          Dropbox video download (credentials from .env)
-process_10_games.py       frame extraction for the 10 games
-preprocess/               per-video clip / frame extraction
-model_encoders.py         CLIP and DINOv2 encoders
-temporal_clip_features.py per-event temporal features (E x 60 x D)
-extract_frame_features.py flat per-frame features
-cluster_analysis.py       K-means + t-SNE across four representations
-within_game_clustering.py per-game clustering
-run_dino_pipeline.py      extraction + clustering end to end
-clustering/*.csv          clustering metrics reported in the last report
+soccer/        shared package: config, manifest, annotations, extraction, Dropbox, storage,
+               encoders, encoding, features, metrics, evaluation protocol
+configs/       pipeline.yaml, games.csv (manifest), excluded_matches.csv
+run_dino_pipeline.py  entry point: runs the stages in order
+scripts/       pipeline stage scripts (frames, features, clustering, contrastive, classifiers, commentary)
+infra/         Terraform (bucket, IAM, optional Lambda), GPU server and EC2 setup scripts
+preprocess/    single-video extraction CLI, distribution plots, Whisper transcription
+tests/         unit and smoke tests
+docs/          remote_gpu_server.md, leak_audit.md, cleanup_log.md
+results/       run outputs (gitignored); archive_pre_fix/ holds the old, partly invalid results
 ```
-
-## Next steps (not in this repo yet)
-
-These follow the feedback, in order:
-1. Contrastive projection head trained on training games only, with class-balanced anchor sampling.
-2. Embedding-size sweep (64 / 128 / 256 / 512), compared on held-out macro-F1.
-3. Random vs semi-hard negatives.
-4. Holding out a whole season or competition.
-5. Temporal models, compared against this baseline.

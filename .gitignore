@@ -1,36 +1,95 @@
-# Large data, extracted frames and generated outputs
-# (git does not allow trailing comments on pattern lines, so comments go on their own lines)
+# ── Large data & extracted frames ──────────────────────────────────────────
+# raw videos and JSON files
 data/
-results_by_label_*/
+# extracted frames
+results_by_label_epl_2021_2022/
+frames_v2/
+# Dropbox listings and access token
+tmp_dbx/
+
+# ── Commentary review data (large binary files) ────────────────────────────
+commentary_review/
+
+# ── Model outputs / features ────────────────────────────────────────────────
+# extracted feature files (.npy, .npz, .pkl)
 features/
-results/
 features_log.txt
-*.part
 
-# Secrets
-.env
-
-# Python cache
+# ── Python cache ────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
-.pytest_cache/
+*.pyo
+*.pyd
 
-# Virtual environments
+# ── Virtual environments ────────────────────────────────────────────────────
 .venv/
 venv/
 env/
 
-# Jupyter
+# ── Jupyter ─────────────────────────────────────────────────────────────────
 .ipynb_checkpoints/
+*.ipynb
 
-# OS / editor
+# ── OS / editor ─────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 *.swp
 .vscode/
 
-# Temp files
-temp_extract.py
+.claude/
 
-# Progress reports (LaTeX) stay out of the repository
+# ── Temp files from processing scripts ──────────────────────────────────────
+temp_extract.py
+temp_extract_*.py
+
+# ── Credentials (never commit) ──────────────────────────────────────────────
+.env
+.env.*
+*.pem
+*.key
+.aws/
+token.txt
+
+# ── Raw media ───────────────────────────────────────────────────────────────
+*.mkv
+*.mp4
+
+# ── Model weights and arrays ────────────────────────────────────────────────
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.npy
+*.npz
+*.pkl
+
+# ── Experiment tracking output ──────────────────────────────────────────────
+wandb/
+mlruns/
+runs/
+lightning_logs/
+
+# ── Packaging and tool caches ───────────────────────────────────────────────
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# ── Run outputs (regenerate with run_dino_pipeline.py); the pre-fix archive stays tracked
+/results/*
+!/results/archive_pre_fix/
+
+# ── Terraform ───────────────────────────────────────────────────────────────
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+infra/build/
+
+# Progress reports, figures and commentary examples stay local, never in git
+docs/reports/
+
+# Check-in reports (LaTeX) stay out of the repository
 checkins/**/*.tex
