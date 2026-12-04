@@ -24,6 +24,14 @@ def test_mean_pool_ignores_padding():
     np.testing.assert_allclose(mean_pool(feats, masks), [[1.0, 0.0]], atol=1e-6)
 
 
+def test_max_pool_ignores_padding():
+    feats = np.zeros((1, 4, 2), dtype=np.float32)
+    feats[0, :2] = [[-3.0, -8.0], [-6.0, -4.0]]
+    masks = np.array([[True, True, False, False]])
+    # Zero padding must not override negative valid values; [-3, -4] has norm 5.
+    np.testing.assert_allclose(pool(feats, masks, "max"), [[-0.6, -0.8]], atol=1e-6)
+
+
 def test_pool_shapes(synthetic_npz):
     data = load_temporal_npz(synthetic_npz)
     e, _, d = data["features"].shape
