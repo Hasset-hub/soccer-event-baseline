@@ -1,0 +1,41 @@
+Chosen on validation: BiLSTM (mean val macro-F1 0.4538 over 3 seed(s))
+Test games: 1003 1017 1021 1022 1034 1036 1040 1046 1057 1064 1068 1074 1075 1077 1085 1087 1108 1109 113 1130 1136 1142 1144 1147 1150 1151 1155 1172 1179 118 1193 1196 1198 1234 1235 1241 127 1273 1280 129 1293 1297 1299 130 1301 1302 1313 1316 132 1338 1347 1357 1360 1367 1372 1376 1389 1395 1405 141 1410 1427 1429 1433 1441 1449 1453 1459 1460 1464 152 1524 1539 1551 1556 156 1562 1566 1573 1578 158 159 1632 1634 1645 1656 1657 1662 1675 1689 1705 1706 1715 1719 173 1733 1734 1752 1758 1761 177 1774 1775 1776 1777 178 1784 1788 179 1797 1798 180 1800 1801 1803 1805 1822 1827 1835 1846 1863 187 1871 1889 1896 1902 1904 1916 1922 1924 1929 1944 1947 1948 195 1955 1971 1973 1983 1990 2001 201 2015 2017 2020 2027 2029 203 2030 2036 215 220 249 255 267 271 278 284 286 291 293 295 297 31 313 318 32 33 34 36 38 52 59 602 604 626 629 668 670 671 680 681 690 79 82 98  (11912 events)
+Test accuracy 0.5610 +/- 0.0007 (sd over 3 seeds)  macro-F1 0.4439 +/- 0.0019 (sd over 3 seeds)  balanced accuracy 0.4363 +/- 0.0071 (sd over 3 seeds)  majority-class baseline 0.1568
+95% interval, resampling test games (all seeds pooled): accuracy 0.550-0.571, macro-F1 0.433-0.455
+
+Validation macro-F1 by model (mean, sd over seeds; val_acc is mean accuracy):
+                  mean       std   val_acc
+model                                     
+BiLSTM        0.453817  0.005595  0.562411
+Transformer   0.436298  0.003298  0.540967
+TemporalCNN   0.425842  0.010020  0.526277
+MeanPool-MLP  0.333997  0.000878  0.458127
+
+Per-class report (seed 42):
+                      precision    recall  f1-score   support
+
+    ball_out_of_play       0.20      0.03      0.06       149
+     ball_possession       0.32      0.22      0.26       384
+           clearance       0.40      0.65      0.50      1569
+              corner       0.60      0.64      0.62      1868
+    end_of_half_game       0.77      0.80      0.79       367
+foul_lead_to_penalty       0.35      0.27      0.30        86
+   foul_with_no_card       0.50      0.57      0.53      1188
+           free_kick       0.29      0.20      0.24       196
+                goal       0.73      0.77      0.75       652
+              injury       0.58      0.42      0.49       325
+      lead_to_corner       0.48      0.43      0.46       745
+            off_side       0.56      0.37      0.44       405
+             penalty       0.44      0.15      0.23        46
+            red_card       0.33      0.07      0.11        45
+saved_by_goal-keeper       0.52      0.20      0.29       573
+     shot_off_target       0.51      0.41      0.46       935
+  start_of_half_game       0.93      0.96      0.94       363
+        substitution       0.77      0.80      0.79      1172
+            throw_in       0.00      0.00      0.00        23
+                 var       0.44      0.49      0.46       123
+         yellow_card       0.64      0.53      0.58       698
+
+            accuracy                           0.56     11912
+           macro avg       0.49      0.43      0.44     11912
+        weighted avg       0.56      0.56      0.55     11912

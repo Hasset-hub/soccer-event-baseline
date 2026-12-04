@@ -1,0 +1,6 @@
+claim,plain_claims_per_seed,true,top_actual
+goal,446.6667,0.8478,"corner 41, var 22, clearance 19"
+penalty,0.0000,,
+foul_lead_to_penalty,0.6667,1.0000,
+red_card,0.0000,,
+yellow_card,308.6667,0.7624,"foul_with_no_card 70, corner 29, clearance 27"

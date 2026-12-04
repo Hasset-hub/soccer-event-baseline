@@ -1,0 +1,6 @@
+event,lines_per_seed,said_plainly,said_hedged,one_of_two_options,left_unsaid,called_something_else
+goal,652.0000,0.3359,0.3548,0.1069,0.0547,0.1478
+penalty,46.0000,0.0000,0.0217,0.3623,0.1377,0.4783
+foul_lead_to_penalty,86.0000,0.0000,0.0969,0.3101,0.2093,0.3837
+red_card,45.0000,0.0000,0.0148,0.0593,0.1630,0.7630
+yellow_card,698.0000,0.1203,0.3204,0.1705,0.1017,0.2870
